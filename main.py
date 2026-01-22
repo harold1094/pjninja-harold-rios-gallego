@@ -4,18 +4,22 @@ from typing import Optional
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 app = FastAPI()
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-TAREAS = [
-    {"id": 1, "titulo": "Disenar interfaz", "estado": "pendiente", "prioridad": 3, "horas": 5},
-    {"id": 2, "titulo": "Implementar backend", "estado": "en_curso", "prioridad": 5, "horas": 12},
-    {"id": 3, "titulo": "Pruebas unitarias", "estado": "pendiente", "prioridad": 2, "horas": 4},
-    {"id": 4, "titulo": "Documentar API", "estado": "completada", "prioridad": 4, "horas": 3},
-    {"id": 5, "titulo": "Despliegue", "estado": "completada", "prioridad": 5, "horas": 2},
+# Datos simulados de Incidencias
+INCIDENCIAS = [
+    {"id": 1, "descripcion": "Fallo en router principal", "categoria": "red", "gravedad": 5, "estado": "abierta"},
+    {"id": 2, "descripcion": "Pantalla azul PC Recepción", "categoria": "hardware", "gravedad": 4, "estado": "resuelta"},
+    {"id": 3, "descripcion": "Actualización de antivirus fallida", "categoria": "software", "gravedad": 2, "estado": "abierta"},
+    {"id": 4, "descripcion": "Impresora atascada", "categoria": "hardware", "gravedad": 1, "estado": "resuelta"},
+    {"id": 5, "descripcion": "Lentitud en la red WiFi", "categoria": "red", "gravedad": 3, "estado": "abierta"},
+    {"id": 6, "descripcion": "Servidor de correos caído", "categoria": "software", "gravedad": 5, "estado": "en_proceso"},
+    {"id": 7, "descripcion": "Ratón no funciona", "categoria": "hardware", "gravedad": 1, "estado": "resuelta"},
 ]
 
 
@@ -25,52 +29,68 @@ async def index(request: Request):
         "base.html",
         {
             "request": request,
-            "contenido": "<p>Ve a <a href='/informe'>/informe</a> para ver el informe.</p>",
+            "contenido": "<p>Bienvenido al Sistema de Incidencias. Ve a <a href='/informe'>/informe</a> para ver el reporte.</p>",
         },
     )
 
 
 @app.get("/informe", response_class=HTMLResponse)
 async def informe(
-    request: Request,   
-    estado: Optional[str] = Query(None, description="Filtrar por estado"),  #query params
-    min_prioridad: int = Query(0, ge=0, le=5, description="Prioridad minima"),
+    request: Request,
+    categoria: Optional[str] = Query(None, description="Filtrar por categoría (red, hardware, software)"),
+    min_gravedad: int = Query(1, ge=1, le=5, description="Gravedad mínima (1-5)"),
 ):
-    tareas_filtradas = []
-    for tarea in TAREAS:
-        if estado is not None and tarea["estado"] != estado:
+    # 1. Filtrado
+    incidencias_filtradas = []
+    for inc in INCIDENCIAS:
+        # Filtro por Categoría
+        if categoria and inc["categoria"] != categoria:
             continue
-        if tarea["prioridad"] < min_prioridad:
+        # Filtro por Gravedad Mínima
+        if inc["gravedad"] < min_gravedad:
             continue
-        tareas_filtradas.append(tarea)
+        incidencias_filtradas.append(inc)
 
-    total_tareas = len(tareas_filtradas)
-    completadas = sum(1 for tarea in tareas_filtradas if tarea["estado"] == "completada")
-    porcentaje_completadas = (completadas / total_tareas * 100) if total_tareas > 0 else 0
+    # 2. Cálculos globales (sobre las filtradas)
+    total_incidencias = len(incidencias_filtradas)
+    resueltas = sum(1 for inc in incidencias_filtradas if inc["estado"] == "resuelta")
+    porcentaje_resueltas = (resueltas / total_incidencias * 100) if total_incidencias > 0 else 0
 
     resumen = {
-        "total": total_tareas,
-        "completadas": completadas,
-        "porcentaje_completadas": round(porcentaje_completadas, 2),
+        "total": total_incidencias,
+        "resueltas": resueltas,
+        "porcentaje_resueltas": round(porcentaje_resueltas, 2),
     }
 
-    estados_posibles = ["pendiente", "en_curso", "completada"]
-    labels = estados_posibles
-    values = [sum(1 for tarea in tareas_filtradas if tarea["estado"] == e) for e in estados_posibles]
+    # 3. Datos para el Gráfico (Por Categoría)
+    categorias_posibles = ["red", "hardware", "software"]
+    labels = categorias_posibles
+    # Contamos cuántas hay de cada categoría dentro de las filtradas
+    values = [sum(1 for inc in incidencias_filtradas if inc["categoria"] == cat) for cat in categorias_posibles]
+
+    # EXTRA: Datos para segundo gráfico (Por Gravedad)
+    labels_gravedad = ["Leve (1-2)", "Media (3)", "Grave (4-5)"]
+    values_gravedad = [
+        sum(1 for inc in incidencias_filtradas if 1 <= inc["gravedad"] <= 2),
+        sum(1 for inc in incidencias_filtradas if inc["gravedad"] == 3),
+        sum(1 for inc in incidencias_filtradas if inc["gravedad"] >= 4),
+    ]
 
     return templates.TemplateResponse(
         "informe.html",
         {
             "request": request,
-            "tareas": tareas_filtradas,
+            "incidencias": incidencias_filtradas,
             "resumen": resumen,
-            "labels": labels,
+            "labels": labels,  # Categorías
             "values": values,
-            "estado": estado,
-            "min_prioridad": min_prioridad,
+            "labels_gravedad": labels_gravedad, # Extra
+            "values_gravedad": values_gravedad, # Extra
+            "filtro_categoria": categoria,
+            "filtro_min_gravedad": min_gravedad,
         },
     )
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
